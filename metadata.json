@@ -1,0 +1,6 @@
+{
+  "name": "SatChange",
+  "description": "Bitemporal satellite image change detection using ResNet, Siamese Transformer, and U-Net with change type classification, severity assessment, interactive mapping, and PDF reporting.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

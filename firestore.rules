@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'fullName', 'email', 'username', 'authProvider', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'fullName', 'email', 'username', 'authProvider', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+      data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+      data.username.matches('^[a-zA-Z0-9_.-]+$') &&
+      data.authProvider in ['password', 'google'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidClassBreakdown(b) {
+      return b is map &&
+        b.keys().hasAll(['urban', 'deforestation', 'waterbody', 'agricultural']) &&
+        b.keys().hasOnly(['urban', 'deforestation', 'waterbody', 'agricultural']) &&
+        b.urban is number && b.urban >= 0 && b.urban <= 100 &&
+        b.deforestation is number && b.deforestation >= 0 && b.deforestation <= 100 &&
+        b.waterbody is number && b.waterbody >= 0 && b.waterbody <= 100 &&
+        b.agricultural is number && b.agricultural >= 0 && b.agricultural <= 100;
+    }
+
+    function isValidPreprocessing(p) {
+      return p is map &&
+        p.keys().hasAll(['resolution', 'alignmentShiftPx', 'noiseReductionDb', 'normalizationMethod']) &&
+        p.keys().hasOnly(['resolution', 'alignmentShiftPx', 'noiseReductionDb', 'normalizationMethod']) &&
+        p.resolution is string && p.resolution.size() >= 1 && p.resolution.size() <= 32 &&
+        p.alignmentShiftPx is number && p.alignmentShiftPx >= 0 && p.alignmentShiftPx <= 50 &&
+        p.noiseReductionDb is number && p.noiseReductionDb >= 0 && p.noiseReductionDb <= 100 &&
+        p.normalizationMethod is string && p.normalizationMethod.size() >= 1 && p.normalizationMethod.size() <= 64;
+    }
+
+    function isValidAnalysis(data) {
+      return data.keys().hasAll([
+        'ownerId', 'locationName', 'latitude', 'longitude', 'date1', 'date2',
+        'release1Date', 'release2Date', 'changePercentage', 'changeType', 'severity',
+        'changedRegionsCount', 'classBreakdown', 'preprocessingSummary',
+        'thumbnailEarlier', 'thumbnailRecent', 'thumbnailChangeMap', 'changedPolygons', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'locationName', 'latitude', 'longitude', 'date1', 'date2',
+        'release1Date', 'release2Date', 'changePercentage', 'changeType', 'severity',
+        'changedRegionsCount', 'classBreakdown', 'preprocessingSummary',
+        'thumbnailEarlier', 'thumbnailRecent', 'thumbnailChangeMap', 'changedPolygons', 'createdAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == request.auth.uid &&
+      data.locationName is string && data.locationName.size() >= 1 && data.locationName.size() <= 200 &&
+      data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+      data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+      data.date1 is string && data.date1.size() == 10 && data.date1.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.date2 is string && data.date2.size() == 10 && data.date2.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.release1Date is string && data.release1Date.size() >= 1 && data.release1Date.size() <= 40 &&
+      data.release2Date is string && data.release2Date.size() >= 1 && data.release2Date.size() <= 40 &&
+      data.changePercentage is number && data.changePercentage >= 0 && data.changePercentage <= 100 &&
+      data.changeType in ['Urban expansion', 'Deforestation', 'Waterbody variation', 'Agricultural transformation'] &&
+      data.severity in ['Low', 'Medium', 'High'] &&
+      data.changedRegionsCount is int && data.changedRegionsCount >= 0 && data.changedRegionsCount <= 500 &&
+      isValidClassBreakdown(data.classBreakdown) &&
+      isValidPreprocessing(data.preprocessingSummary) &&
+      data.thumbnailEarlier is string && data.thumbnailEarlier.size() <= 200000 &&
+      data.thumbnailRecent is string && data.thumbnailRecent.size() <= 200000 &&
+      data.thumbnailChangeMap is string && data.thumbnailChangeMap.size() <= 200000 &&
+      data.changedPolygons is list && data.changedPolygons.size() <= 12 &&
+      (data.changedPolygons.size() == 0 || data.changedPolygons[0] is map) &&
+      data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().authProvider == existing().authProvider &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /analyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isEmailVerified() &&
+        isValidId(analysisId) &&
+        isValidAnalysis(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(analysisId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
